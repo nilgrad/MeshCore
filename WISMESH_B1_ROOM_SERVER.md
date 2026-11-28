@@ -4,15 +4,16 @@ Build, flash, and upgrade guide for running a custom MeshCore Room Server on the
 
 ## What This Customization Changes
 
-Stock `RAK_4631_room_server` firmware hardcodes `SSD1306Display` (for RAK's 0.96" OLED) and powers off the display after `AUTO_OFF_MILLIS` (20 seconds). This custom build fixes both issues across 6 files:
+Stock `RAK_4631_room_server` firmware does not drive `WB_IO2` (GPIO 34, the `3V3_S` switched peripheral power rail on WisMesh Board ONE) HIGH, and it powers off the display after `AUTO_OFF_MILLIS` (20 seconds) with no live status view. This custom build fixes those issues across 7 files:
 
-1. **`variants/rak4631/platformio.ini`**: Adds `[env:RAK_4631_B1_room_server]` extending `rak4631`:
-   - Uses `SH1106Display` (`-D DISPLAY_CLASS=SH1106Display`, `-D USE_SH1106`, `adafruit/Adafruit SH110X @ ^2.1.13`) and excludes `SSD1306Display.cpp` to avoid duplicate `UIColor` symbols.
+1. **`variants/rak4631/RAK4631Board.cpp`**: When `ENABLE_3V3_S` is defined, drives `WB_IO2` (GPIO 34) HIGH and waits 50 ms before I2C and display initialization so the `3V3_S` OLED rail is powered and stable.
+2. **`variants/rak4631/platformio.ini`**: Adds `[env:RAK_4631_B1_room_server]` extending `rak4631`:
+   - Uses `SSD1306Display` (verified against WisMesh Board ONE 1.3" OLED at I2C `0x3C`, status `0x03`) with `-D ENABLE_3V3_S=1`.
    - Disables screen sleep (`-D AUTO_OFF_MILLIS=0`) and sets a 3-second refresh interval (`-D UI_REFRESH_MILLIS=3000`).
-   - Disables GPS probing (`-UENV_INCLUDE_GPS`).
-2. **`variants/rak4631/target.h`**: Conditionally includes `<helpers/ui/SH1106Display.h>` when `USE_SH1106` is defined, while keeping `<helpers/ui/SSD1306Display.h>` for all other `RAK_4631_*` environments.
-3. **`examples/simple_room_server/MyMesh.h`**: Exposes lightweight read-only status getters (`getStoredPostCount()`, `getUptimeSecs()`, `getBattMilliVolts()`, `getPacketsRecv()`, `getLastRSSI()`, `getLastSNR()`).
-4. **`examples/simple_room_server/UITask.h`**, **`UITask.cpp`**, and **`main.cpp`**:
+   - Tags the build `-D FIRMWARE_VERSION='"v1.18.0-b1"'` and disables GPS probing (`-UENV_INCLUDE_GPS`).
+3. **`variants/rak4631/target.h`**: Conditionally includes `<helpers/ui/SH1106Display.h>` when `USE_SH1106` is defined, while defaulting to `<helpers/ui/SSD1306Display.h>`.
+4. **`examples/simple_room_server/MyMesh.h`** and **`MyMesh.cpp`**: Exposes lightweight read-only status getters (`getStoredPostCount()`, `getUptimeSecs()`, `getBattMilliVolts()`, `getPacketsRecv()`, `getLastRSSI()`, `getLastSNR()`) and adds a `disp` USB serial diagnostic command (reports driver, init state, I2C scan, and `0x3C` status byte).
+5. **`examples/simple_room_server/UITask.h`**, **`UITask.cpp`**, and **`main.cpp`**:
    - Displays the MeshCore boot splash for 4 seconds, then switches to a persistent 6-row status screen refreshed every 3 seconds with zero heap allocation and rollover-safe `millis()` timing.
    - **OLED layout (128x64):**
      - Row 0: Node / Room Name (ellipsized if long) + 1px divider
@@ -57,17 +58,19 @@ Normal UF2 flashes do not erase `InternalFS`, so your node identity, room name, 
 
 ---
 
-## Troubleshooting: Switching Back to SSD1306
+## Troubleshooting: Switching to SH1106
 
-If the 1.3" OLED remains blank or garbled, your specific B1 hardware revision may use an SSD1306 controller instead of SH1106. In `variants/rak4631/platformio.ini` under `[env:RAK_4631_B1_room_server]`:
+If a different B1 hardware revision uses an SH1106 1.3" OLED panel instead of SSD1306 (symptoms: shifted text or vertical garbage along the edges, or `disp` over serial showing status `0x08` instead of `0x03`), edit `[env:RAK_4631_B1_room_server]` in `variants/rak4631/platformio.ini`:
 
-1. Change `-D DISPLAY_CLASS=SH1106Display` to `-D DISPLAY_CLASS=SSD1306Display`.
-2. Remove `-D USE_SH1106`.
-3. Under `build_src_filter`, remove `-<helpers/ui/SSD1306Display.cpp>` and `+<helpers/ui/SH1106Display.cpp>`.
+1. Change `-D DISPLAY_CLASS=SSD1306Display` to `-D DISPLAY_CLASS=SH1106Display`.
+2. Add `-D USE_SH1106`.
+3. Under `build_src_filter`, add `-<helpers/ui/SSD1306Display.cpp>` and `+<helpers/ui/SH1106Display.cpp>`.
 4. Rebuild and re-flash:
    ```bash
    pio run -e RAK_4631_B1_room_server -t create_uf2
    ```
+
+You can also run `disp` over USB serial (`115200` baud) to inspect the active driver, init state, I2C bus scan, and controller status byte at `0x3C`.
 
 ---
 

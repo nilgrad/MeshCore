@@ -963,6 +963,33 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
         strcpy(reply, "Err - bad pubkey");
       }
     }
+  } else if (sender_timestamp == 0 && strcmp(command, "disp") == 0) {
+#ifdef DISPLAY_CLASS
+    extern bool g_display_init_ok;
+#ifdef USE_SH1106
+    const char* drv = "SH1106";
+#else
+    const char* drv = "SSD1306";
+#endif
+    int pos = snprintf(reply, 160, "drv=%s init=%d on=%d i2c:", drv, g_display_init_ok ? 1 : 0, display.isOn() ? 1 : 0);
+    bool found = false;
+    for (uint8_t addr = 0x08; addr < 0x78 && pos < 140; addr++) {
+      Wire.beginTransmission(addr);
+      if (Wire.endTransmission() == 0) {
+        pos += snprintf(reply + pos, 160 - pos, " 0x%02X", addr);
+        found = true;
+      }
+    }
+    if (!found && pos < 150) {
+      pos += snprintf(reply + pos, 160 - pos, " none");
+    }
+    if (Wire.requestFrom((uint8_t)0x3C, (uint8_t)1) == 1 && pos < 150) {
+      uint8_t st = Wire.read();
+      snprintf(reply + pos, 160 - pos, " st=0x%02X", st);
+    }
+#else
+    strcpy(reply, "no display");
+#endif
   } else if (sender_timestamp == 0 && strcmp(command, "get acl") == 0) {
     Serial.println("ACL:");
     for (int i = 0; i < acl.getNumClients(); i++) {

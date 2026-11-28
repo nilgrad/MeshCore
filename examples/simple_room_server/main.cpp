@@ -11,6 +11,7 @@
 #ifdef DISPLAY_CLASS
   #include "UITask.h"
   static UITask ui_task(display);
+  bool g_display_init_ok = false;
 #endif
 
 StdRNG fast_rng;
@@ -37,7 +38,8 @@ void setup() {
 #endif
 
 #ifdef DISPLAY_CLASS
-  if (display.begin()) {
+  g_display_init_ok = display.begin();
+  if (g_display_init_ok) {
     display.startFrame();
     display.setCursor(0, 0);
     display.print("Please wait...");

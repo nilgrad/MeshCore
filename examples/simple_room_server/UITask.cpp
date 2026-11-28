@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include "MyMesh.h"
 #include <Arduino.h>
 #include <helpers/CommonCLI.h>
 
@@ -6,120 +7,227 @@
 #define USER_BTN_PRESSED LOW
 #endif
 
-#define AUTO_OFF_MILLIS      20000  // 20 seconds
+#ifndef AUTO_OFF_MILLIS
+#define AUTO_OFF_MILLIS      20000  // 20 seconds (0 = keep display always on)
+#endif
+
+#ifndef BOOT_SCREEN_MILLIS
 #define BOOT_SCREEN_MILLIS   4000   // 4 seconds
+#endif
+
+#ifndef UI_REFRESH_MILLIS
+#define UI_REFRESH_MILLIS    3000   // 3 seconds
+#endif
+
+#ifndef UI_PIXEL_SHIFT_SECS
+#define UI_PIXEL_SHIFT_SECS  60     // shift layout by 1px every 60s to reduce OLED burn-in
+#endif
 
 // 'meshcore', 128x13px
 static const uint8_t meshcore_logo [] PROGMEM = {
-    0x3c, 0x01, 0xe3, 0xff, 0xc7, 0xff, 0x8f, 0x03, 0x87, 0xfe, 0x1f, 0xfe, 0x1f, 0xfe, 0x1f, 0xfe, 
-    0x3c, 0x03, 0xe3, 0xff, 0xc7, 0xff, 0x8e, 0x03, 0x8f, 0xfe, 0x3f, 0xfe, 0x1f, 0xff, 0x1f, 0xfe, 
-    0x3e, 0x03, 0xc3, 0xff, 0x8f, 0xff, 0x0e, 0x07, 0x8f, 0xfe, 0x7f, 0xfe, 0x1f, 0xff, 0x1f, 0xfc, 
-    0x3e, 0x07, 0xc7, 0x80, 0x0e, 0x00, 0x0e, 0x07, 0x9e, 0x00, 0x78, 0x0e, 0x3c, 0x0f, 0x1c, 0x00, 
-    0x3e, 0x0f, 0xc7, 0x80, 0x1e, 0x00, 0x0e, 0x07, 0x1e, 0x00, 0x70, 0x0e, 0x38, 0x0f, 0x3c, 0x00, 
-    0x7f, 0x0f, 0xc7, 0xfe, 0x1f, 0xfc, 0x1f, 0xff, 0x1c, 0x00, 0x70, 0x0e, 0x38, 0x0e, 0x3f, 0xf8, 
-    0x7f, 0x1f, 0xc7, 0xfe, 0x0f, 0xff, 0x1f, 0xff, 0x1c, 0x00, 0xf0, 0x0e, 0x38, 0x0e, 0x3f, 0xf8, 
-    0x7f, 0x3f, 0xc7, 0xfe, 0x0f, 0xff, 0x1f, 0xff, 0x1c, 0x00, 0xf0, 0x1e, 0x3f, 0xfe, 0x3f, 0xf0, 
-    0x77, 0x3b, 0x87, 0x00, 0x00, 0x07, 0x1c, 0x0f, 0x3c, 0x00, 0xe0, 0x1c, 0x7f, 0xfc, 0x38, 0x00, 
-    0x77, 0xfb, 0x8f, 0x00, 0x00, 0x07, 0x1c, 0x0f, 0x3c, 0x00, 0xe0, 0x1c, 0x7f, 0xf8, 0x38, 0x00, 
-    0x73, 0xf3, 0x8f, 0xff, 0x0f, 0xff, 0x1c, 0x0e, 0x3f, 0xf8, 0xff, 0xfc, 0x70, 0x78, 0x7f, 0xf8, 
-    0xe3, 0xe3, 0x8f, 0xff, 0x1f, 0xfe, 0x3c, 0x0e, 0x3f, 0xf8, 0xff, 0xfc, 0x70, 0x3c, 0x7f, 0xf8, 
-    0xe3, 0xe3, 0x8f, 0xff, 0x1f, 0xfc, 0x3c, 0x0e, 0x1f, 0xf8, 0xff, 0xf8, 0x70, 0x3c, 0x7f, 0xf8, 
+    0x3c, 0x01, 0xe3, 0xff, 0xc7, 0xff, 0x8f, 0x03, 0x87, 0xfe, 0x1f, 0xfe, 0x1f, 0xfe, 0x1f, 0xfe,
+    0x3c, 0x03, 0xe3, 0xff, 0xc7, 0xff, 0x8e, 0x03, 0x8f, 0xfe, 0x3f, 0xfe, 0x1f, 0xff, 0x1f, 0xfe,
+    0x3e, 0x03, 0xc3, 0xff, 0x8f, 0xff, 0x0e, 0x07, 0x8f, 0xfe, 0x7f, 0xfe, 0x1f, 0xff, 0x1f, 0xfc,
+    0x3e, 0x07, 0xc7, 0x80, 0x0e, 0x00, 0x0e, 0x07, 0x9e, 0x00, 0x78, 0x0e, 0x3c, 0x0f, 0x1c, 0x00,
+    0x3e, 0x0f, 0xc7, 0x80, 0x1e, 0x00, 0x0e, 0x07, 0x1e, 0x00, 0x70, 0x0e, 0x38, 0x0f, 0x3c, 0x00,
+    0x7f, 0x0f, 0xc7, 0xfe, 0x1f, 0xfc, 0x1f, 0xff, 0x1c, 0x00, 0x70, 0x0e, 0x38, 0x0e, 0x3f, 0xf8,
+    0x7f, 0x1f, 0xc7, 0xfe, 0x0f, 0xff, 0x1f, 0xff, 0x1c, 0x00, 0xf0, 0x0e, 0x38, 0x0e, 0x3f, 0xf8,
+    0x7f, 0x3f, 0xc7, 0xfe, 0x0f, 0xff, 0x1f, 0xff, 0x1c, 0x00, 0xf0, 0x1e, 0x3f, 0xfe, 0x3f, 0xf0,
+    0x77, 0x3b, 0x87, 0x00, 0x00, 0x07, 0x1c, 0x0f, 0x3c, 0x00, 0xe0, 0x1c, 0x7f, 0xfc, 0x38, 0x00,
+    0x77, 0xfb, 0x8f, 0x00, 0x00, 0x07, 0x1c, 0x0f, 0x3c, 0x00, 0xe0, 0x1c, 0x7f, 0xf8, 0x38, 0x00,
+    0x73, 0xf3, 0x8f, 0xff, 0x0f, 0xff, 0x1c, 0x0e, 0x3f, 0xf8, 0xff, 0xfc, 0x70, 0x78, 0x7f, 0xf8,
+    0xe3, 0xe3, 0x8f, 0xff, 0x1f, 0xfe, 0x3c, 0x0e, 0x3f, 0xf8, 0xff, 0xfc, 0x70, 0x3c, 0x7f, 0xf8,
+    0xe3, 0xe3, 0x8f, 0xff, 0x1f, 0xfc, 0x3c, 0x0e, 0x1f, 0xf8, 0xff, 0xf8, 0x70, 0x3c, 0x7f, 0xf8,
 };
 
-void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version) {
+void UITask::begin(MyMesh* mesh, const char* build_date, const char* firmware_version) {
+  _mesh = mesh;
+  _node_prefs = mesh ? mesh->getNodePrefs() : NULL;
   _prevBtnState = HIGH;
-  _auto_off = millis() + AUTO_OFF_MILLIS;
-  _node_prefs = node_prefs;
+
+  uint32_t now = millis();
+  _started_at = now;
+  _last_read = now;
+  _last_refresh = now;
+  _last_activity = now;
+  _boot_done = false;
+  _needs_refresh = true;
+
   _display->turnOn();
 
-  // strip off dash and commit hash by changing dash to null terminator
-  // e.g: v1.2.3-abcdef -> v1.2.3
-  char *version = strdup(firmware_version);
-  char *dash = strchr(version, '-');
-  if(dash){
-    *dash = 0;
+  // Strip commit hash suffix (e.g., v1.18.0-abcdef -> v1.18.0) without heap allocation
+  char version[24];
+  size_t i = 0;
+  if (firmware_version) {
+    while (firmware_version[i] != 0 && firmware_version[i] != '-' && i < sizeof(version) - 1) {
+      version[i] = firmware_version[i];
+      i++;
+    }
+  }
+  version[i] = 0;
+
+  snprintf(_version_info, sizeof(_version_info), "%s (%s)", version, build_date ? build_date : "");
+}
+
+void UITask::renderBootScreen() {
+  // meshcore logo
+  _display->setColor(UIColor::corp_blue);
+  int logoWidth = 128;
+  _display->drawXbm((_display->width() - logoWidth) / 2, 3, meshcore_logo, logoWidth, 13);
+
+  // meshcore website
+  const char* website = "https://meshcore.io";
+  _display->setColor(UIColor::primary_txt);
+  _display->setTextSize(1);
+  uint16_t websiteWidth = _display->getTextWidth(website);
+  _display->setCursor((_display->width() - websiteWidth) / 2, 22);
+  _display->print(website);
+
+  // version info
+  _display->setTextSize(1);
+  uint16_t versionWidth = _display->getTextWidth(_version_info);
+  _display->setCursor((_display->width() - versionWidth) / 2, 35);
+  _display->print(_version_info);
+
+  // node type
+  const char* node_type = "< Room Server >";
+  uint16_t typeWidth = _display->getTextWidth(node_type);
+  _display->setCursor((_display->width() - typeWidth) / 2, 48);
+  _display->print(node_type);
+}
+
+void UITask::renderStatusScreen() {
+  char line[40];
+  char right[16];
+
+  uint32_t up = _mesh ? _mesh->getUptimeSecs() : (millis() / 1000UL);
+
+  // Subtle 3x3 pixel shift (0..2px on X and Y) every UI_PIXEL_SHIFT_SECS to reduce burn-in
+  uint8_t shift_pos = (uint8_t)((up / UI_PIXEL_SHIFT_SECS) % 9);
+  int dx = (int)(shift_pos % 3);
+  int dy = (int)(shift_pos / 3);
+  const int content_w = _display->width() - 4;  // 124px usable width on 128x64 OLED
+
+  _display->setTextSize(1);
+  _display->setColor(UIColor::primary_txt);
+
+  // Row 0: Room / Node Name
+  const char* name = (_node_prefs && _node_prefs->node_name[0]) ? _node_prefs->node_name : "Room Server";
+  _display->drawTextEllipsized(dx, dy, content_w, name);
+
+  // Divider line
+  _display->fillRect(dx, 9 + dy, content_w, 1);
+
+  if (_node_prefs) {
+    // Row 1: Radio Frequency (MHz) & Bandwidth (kHz)
+    _display->setCursor(dx, 12 + dy);
+    snprintf(line, sizeof(line), "%.3fMHz BW:%.1fk", _node_prefs->freq, _node_prefs->bw);
+    _display->print(line);
+
+    // Row 2: Spreading Factor, Coding Rate & TX Power
+    _display->setCursor(dx, 22 + dy);
+    snprintf(line, sizeof(line), "SF%u CR4/%u TX:%ddBm",
+             (unsigned)_node_prefs->sf, (unsigned)_node_prefs->cr, (int)_node_prefs->tx_power_dbm);
+    _display->print(line);
   }
 
-  // v1.2.3 (1 Jan 2025)
-  snprintf(_version_info, sizeof(_version_info), "%s (%s)", version, build_date);
-  free(version);
+  // Row 3: Stored Posts (32-post ring buffer) & RX Packet Count
+  uint8_t stored_posts = _mesh ? _mesh->getStoredPostCount() : 0;
+  uint32_t rx_pkts = _mesh ? _mesh->getPacketsRecv() : 0;
+
+  _display->setCursor(dx, 32 + dy);
+  snprintf(line, sizeof(line), "Posts:%u/%u", (unsigned)stored_posts, (unsigned)MAX_UNSYNCED_POSTS);
+  _display->print(line);
+
+  if (rx_pkts < 10000UL) {
+    snprintf(right, sizeof(right), "Rx:%lu", (unsigned long)rx_pkts);
+  } else {
+    snprintf(right, sizeof(right), "Rx:%luk", (unsigned long)(rx_pkts / 1000UL));
+  }
+  _display->drawTextRightAlign(dx + content_w, 32 + dy, right);
+
+  // Row 4: Last Packet Signal Stats (RSSI / SNR)
+  _display->setCursor(dx, 42 + dy);
+  if (rx_pkts > 0 && _mesh) {
+    int16_t rssi = _mesh->getLastRSSI();
+    float snr = _mesh->getLastSNR();
+    snprintf(line, sizeof(line), "%ddBm SNR:%+.1fdB", (int)rssi, snr);
+  } else {
+    snprintf(line, sizeof(line), "RSSI:--  SNR:--");
+  }
+  _display->print(line);
+
+  // Row 5: Uptime (left) & Battery Voltage (right)
+  _display->setCursor(dx, 52 + dy);
+  if (up >= 86400UL) {
+    snprintf(line, sizeof(line), "Up %lud%02luh",
+             (unsigned long)(up / 86400UL), (unsigned long)((up % 86400UL) / 3600UL));
+  } else if (up >= 3600UL) {
+    snprintf(line, sizeof(line), "Up %02luh%02lum",
+             (unsigned long)(up / 3600UL), (unsigned long)((up % 3600UL) / 60UL));
+  } else {
+    snprintf(line, sizeof(line), "Up %02lum%02lus",
+             (unsigned long)(up / 60UL), (unsigned long)(up % 60UL));
+  }
+  _display->print(line);
+
+  uint16_t batt_mv = _mesh ? _mesh->getBattMilliVolts() : 0;
+  if (batt_mv > 0) {
+    snprintf(right, sizeof(right), "%u.%02uV",
+             (unsigned)(batt_mv / 1000U), (unsigned)((batt_mv % 1000U) / 10U));
+  } else {
+    snprintf(right, sizeof(right), "--.-V");
+  }
+  _display->drawTextRightAlign(dx + content_w, 52 + dy, right);
 }
 
 void UITask::renderCurrScreen() {
-  char tmp[80];
-  if (millis() < BOOT_SCREEN_MILLIS) { // boot screen
-    // meshcore logo
-    _display->setColor(UIColor::corp_blue);
-    int logoWidth = 128;
-    _display->drawXbm((_display->width() - logoWidth) / 2, 3, meshcore_logo, logoWidth, 13);
-
-    // meshcore website
-    const char* website = "https://meshcore.io";
-    _display->setColor(UIColor::primary_txt);
-    _display->setTextSize(1);
-    uint16_t websiteWidth = _display->getTextWidth(website);
-    _display->setCursor((_display->width() - websiteWidth) / 2, 22);
-    _display->print(website);
-
-    // version info
-    _display->setTextSize(1);
-    uint16_t versionWidth = _display->getTextWidth(_version_info);
-    _display->setCursor((_display->width() - versionWidth) / 2, 35);
-    _display->print(_version_info);
-
-    // node type
-    const char* node_type = "< Room Server >";
-    uint16_t typeWidth = _display->getTextWidth(node_type);
-    _display->setCursor((_display->width() - typeWidth) / 2, 48);
-    _display->print(node_type);
-  } else {  // home screen
-    // node name
-    _display->setCursor(0, 0);
-    _display->setTextSize(1);
-    _display->setColor(UIColor::primary_txt);
-    _display->print(_node_prefs->node_name);
-
-    // freq / sf
-    _display->setCursor(0, 20);
-    sprintf(tmp, "FREQ: %06.3f SF%d", _node_prefs->freq, _node_prefs->sf);
-    _display->print(tmp);
-
-    // bw / cr
-    _display->setCursor(0, 30);
-    sprintf(tmp, "BW: %03.2f CR: %d", _node_prefs->bw, _node_prefs->cr);
-    _display->print(tmp);
+  if (!_boot_done) {
+    renderBootScreen();
+  } else {
+    renderStatusScreen();
   }
 }
 
 void UITask::loop() {
+  uint32_t now = millis();
+
 #ifdef PIN_USER_BTN
-  if (millis() >= _next_read) {
+  if ((uint32_t)(now - _last_read) >= 200UL) {
+    _last_read = now;
     int btnState = digitalRead(PIN_USER_BTN);
     if (btnState != _prevBtnState) {
-      if (btnState == USER_BTN_PRESSED) {  // pressed?
-        if (_display->isOn()) {
-          // TODO: any action ?
-        } else {
+      if (btnState == USER_BTN_PRESSED) {
+        if (!_display->isOn()) {
           _display->turnOn();
         }
-        _auto_off = millis() + AUTO_OFF_MILLIS;   // extend auto-off timer
+        _last_activity = now;
+        _needs_refresh = true;
       }
       _prevBtnState = btnState;
     }
-    _next_read = millis() + 200;  // 5 reads per second
   }
 #endif
 
+  if (!_boot_done && (uint32_t)(now - _started_at) >= (uint32_t)BOOT_SCREEN_MILLIS) {
+    _boot_done = true;
+    _needs_refresh = true;
+  }
+
   if (_display->isOn()) {
-    if (millis() >= _next_refresh) {
+    if (_needs_refresh || (uint32_t)(now - _last_refresh) >= (uint32_t)UI_REFRESH_MILLIS) {
       _display->startFrame();
       renderCurrScreen();
       _display->endFrame();
 
-      _next_refresh = millis() + 1000;   // refresh every second
+      _last_refresh = now;
+      _needs_refresh = false;
     }
-    if (millis() > _auto_off) {
+
+#if AUTO_OFF_MILLIS > 0
+    if ((uint32_t)(now - _last_activity) >= (uint32_t)AUTO_OFF_MILLIS) {
       _display->turnOff();
     }
+#endif
   }
 }

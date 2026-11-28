@@ -188,6 +188,19 @@ public:
     return &_prefs;
   }
 
+  uint8_t getStoredPostCount() const {
+    uint8_t count = 0;
+    for (int k = 0; k < MAX_UNSYNCED_POSTS; k++) {
+      if (posts[k].post_timestamp != 0 || posts[k].text[0] != 0) count++;
+    }
+    return count;
+  }
+  uint32_t getUptimeSecs() const { return (uint32_t)(uptime_millis / 1000ULL); }
+  uint16_t getBattMilliVolts() { return board.getBattMilliVolts(); }
+  uint32_t getPacketsRecv() const { return radio_driver.getPacketsRecv(); }
+  int16_t getLastRSSI() const { return (int16_t)radio_driver.getLastRSSI(); }
+  float getLastSNR() const { return radio_driver.getLastSNR(); }
+
   void savePrefs() override {
     _cli.savePrefs(_fs);
   }

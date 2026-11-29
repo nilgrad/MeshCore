@@ -16,12 +16,12 @@ Stock `RAK_4631_room_server` firmware does not drive `WB_IO2` (GPIO 34, the `3V3
 5. **`examples/simple_room_server/UITask.h`**, **`UITask.cpp`**, and **`main.cpp`**:
    - Displays the MeshCore boot splash for 4 seconds, then switches to a persistent 6-row status screen that redraws immediately on new RX packets or stored posts (rate-limited to 1s during bursts) and on a 30-second heartbeat with zero heap allocation and rollover-safe `millis()` timing.
    - **OLED layout (128x64):**
-     - Row 0: Node / Room Name (ellipsized if long) + 1px divider
+     - Row 0: Node / Room Name (ellipsized if long) + mini battery gauge icon when running on battery + 1px divider
      - Row 1: Radio frequency (MHz) and bandwidth (kHz)
      - Row 2: Spreading factor, coding rate, and TX power (dBm)
      - Row 3: Stored posts (`Posts:X/32`) and RX packet count (`Rx:N`)
      - Row 4: Last packet RSSI and SNR (`-XXdBm SNR:+X.XdB`, or `--` until first RX)
-     - Row 5: Uptime (`Up Mm` / `HhMMm` / `DdHHh`) and battery voltage (`X.XXV`)
+     - Row 5: Uptime (`Up Mm` / `HhMMm` / `DdHHh`) and power (`USB X.XXV` on USB power, or `XX% X.XXV` on battery)
    - **Burn-in protection:** Shifts the layout across a 3x3 pixel grid (`0..2` px on X and Y) every 60 seconds (`UI_PIXEL_SHIFT_SECS`) and runs at dimmed contrast (`0x30`).
 
 ---

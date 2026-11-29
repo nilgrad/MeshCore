@@ -197,6 +197,7 @@ public:
   }
   uint32_t getUptimeSecs() const { return (uint32_t)(uptime_millis / 1000ULL); }
   uint16_t getBattMilliVolts() { return board.getBattMilliVolts(); }
+  bool isExternalPowered() { return board.isExternalPowered(); }
   uint32_t getPacketsRecv() const { return radio_driver.getPacketsRecv(); }
   int16_t getLastRSSI() const { return (int16_t)radio_driver.getLastRSSI(); }
   float getLastSNR() const { return radio_driver.getLastSNR(); }

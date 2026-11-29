@@ -27,6 +27,25 @@
 #define UI_PIXEL_SHIFT_SECS  60     // shift layout by 1px every 60s to reduce OLED burn-in
 #endif
 
+// Piecewise Li-ion / LiPo discharge curve (mV -> %)
+static uint8_t battMilliVoltsToPercent(uint16_t mv) {
+  static const uint16_t mv_table[] = { 3300, 3450, 3680, 3740, 3770, 3790, 3820, 3870, 3920, 3980, 4060, 4200 };
+  static const uint8_t pct_table[] = {    0,    5,   10,   20,   30,   40,   50,   60,   70,   80,   90,  100 };
+  const size_t n = sizeof(mv_table) / sizeof(mv_table[0]);
+
+  if (mv <= mv_table[0]) return 0;
+  if (mv >= mv_table[n - 1]) return 100;
+
+  for (size_t i = 1; i < n; i++) {
+    if (mv <= mv_table[i]) {
+      uint16_t dv = mv_table[i] - mv_table[i - 1];
+      uint8_t dp = pct_table[i] - pct_table[i - 1];
+      return (uint8_t)(pct_table[i - 1] + ((uint32_t)(mv - mv_table[i - 1]) * dp) / dv);
+    }
+  }
+  return 100;
+}
+
 // 'meshcore', 128x13px
 static const uint8_t meshcore_logo [] PROGMEM = {
     0x3c, 0x01, 0xe3, 0xff, 0xc7, 0xff, 0x8f, 0x03, 0x87, 0xfe, 0x1f, 0xfe, 0x1f, 0xfe, 0x1f, 0xfe,
@@ -56,6 +75,7 @@ void UITask::begin(MyMesh* mesh, const char* build_date, const char* firmware_ve
   _last_activity = now;
   _last_rx_pkts = _mesh ? _mesh->getPacketsRecv() : 0;
   _last_stored_posts = _mesh ? _mesh->getStoredPostCount() : 0;
+  _last_ext_pwr = _mesh ? _mesh->isExternalPowered() : false;
   _boot_done = false;
   _needs_refresh = true;
 
@@ -107,6 +127,9 @@ void UITask::renderStatusScreen() {
   char right[16];
 
   uint32_t up = _mesh ? _mesh->getUptimeSecs() : (millis() / 1000UL);
+  uint16_t batt_mv = _mesh ? _mesh->getBattMilliVolts() : 0;
+  bool ext_pwr = _mesh ? _mesh->isExternalPowered() : false;
+  uint8_t batt_pct = battMilliVoltsToPercent(batt_mv);
 
   // Subtle 3x3 pixel shift (0..2px on X and Y) every UI_PIXEL_SHIFT_SECS to reduce burn-in
   uint8_t shift_pos = (uint8_t)((up / UI_PIXEL_SHIFT_SECS) % 9);
@@ -117,9 +140,20 @@ void UITask::renderStatusScreen() {
   _display->setTextSize(1);
   _display->setColor(UIColor::primary_txt);
 
-  // Row 0: Room / Node Name
+  // Row 0: Room / Node Name (+ compact battery icon when running on battery)
   const char* name = (_node_prefs && _node_prefs->node_name[0]) ? _node_prefs->node_name : "Room Server";
-  _display->drawTextEllipsized(dx, dy, content_w, name);
+  if (!ext_pwr && batt_mv > 0) {
+    _display->drawTextEllipsized(dx, dy, content_w - 20, name);
+    int icon_x = dx + content_w - 16;
+    _display->drawRect(icon_x, dy, 14, 7);
+    _display->fillRect(icon_x + 14, dy + 2, 2, 3);
+    int fill_w = ((int)batt_pct * 10 + 50) / 100;
+    if (fill_w > 0) {
+      _display->fillRect(icon_x + 2, dy + 2, fill_w, 3);
+    }
+  } else {
+    _display->drawTextEllipsized(dx, dy, content_w, name);
+  }
 
   // Divider line
   _display->fillRect(dx, 9 + dy, content_w, 1);
@@ -176,9 +210,16 @@ void UITask::renderStatusScreen() {
   }
   _display->print(line);
 
-  uint16_t batt_mv = _mesh ? _mesh->getBattMilliVolts() : 0;
-  if (batt_mv > 0) {
-    snprintf(right, sizeof(right), "%u.%02uV",
+  if (ext_pwr) {
+    if (batt_mv > 0) {
+      snprintf(right, sizeof(right), "USB %u.%02uV",
+               (unsigned)(batt_mv / 1000U), (unsigned)((batt_mv % 1000U) / 10U));
+    } else {
+      snprintf(right, sizeof(right), "USB");
+    }
+  } else if (batt_mv > 0) {
+    snprintf(right, sizeof(right), "%u%% %u.%02uV",
+             (unsigned)batt_pct,
              (unsigned)(batt_mv / 1000U), (unsigned)((batt_mv % 1000U) / 10U));
   } else {
     snprintf(right, sizeof(right), "--.-V");
@@ -222,7 +263,9 @@ void UITask::loop() {
   if (_display->isOn()) {
     bool event_dirty = false;
     if (_boot_done && _mesh) {
-      if (_mesh->getPacketsRecv() != _last_rx_pkts || _mesh->getStoredPostCount() != _last_stored_posts) {
+      if (_mesh->getPacketsRecv() != _last_rx_pkts
+          || _mesh->getStoredPostCount() != _last_stored_posts
+          || _mesh->isExternalPowered() != _last_ext_pwr) {
         event_dirty = true;
       }
     }
@@ -236,6 +279,7 @@ void UITask::loop() {
       if (_mesh) {
         _last_rx_pkts = _mesh->getPacketsRecv();
         _last_stored_posts = _mesh->getStoredPostCount();
+        _last_ext_pwr = _mesh->isExternalPowered();
       }
       _display->startFrame();
       renderCurrScreen();

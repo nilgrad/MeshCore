@@ -9,20 +9,20 @@ Stock `RAK_4631_room_server` firmware does not drive `WB_IO2` (GPIO 34, the `3V3
 1. **`variants/rak4631/RAK4631Board.cpp`**: When `ENABLE_3V3_S` is defined, drives `WB_IO2` (GPIO 34) HIGH and waits 50 ms before I2C and display initialization so the `3V3_S` OLED rail is powered and stable.
 2. **`variants/rak4631/platformio.ini`**: Adds `[env:RAK_4631_B1_room_server]` extending `rak4631`:
    - Uses `SSD1306Display` (verified against WisMesh Board ONE 1.3" OLED at I2C `0x3C`, status `0x03`) with `-D ENABLE_3V3_S=1`.
-   - Disables screen sleep (`-D AUTO_OFF_MILLIS=0`) and sets a 3-second refresh interval (`-D UI_REFRESH_MILLIS=3000`).
+   - Disables screen sleep (`-D AUTO_OFF_MILLIS=0`), uses a 30-second heartbeat (`-D UI_REFRESH_MILLIS=30000`) with immediate event-driven redraws on new packets/posts, and dims OLED contrast (`-D DISPLAY_CONTRAST=0x30`) for 24/7 longevity.
    - Tags the build `-D FIRMWARE_VERSION='"v1.18.0-b1"'` and disables GPS probing (`-UENV_INCLUDE_GPS`).
-3. **`variants/rak4631/target.h`**: Conditionally includes `<helpers/ui/SH1106Display.h>` when `USE_SH1106` is defined, while defaulting to `<helpers/ui/SSD1306Display.h>`.
+3. **`variants/rak4631/target.h`**, **`src/helpers/ui/SSD1306Display.cpp`**, and **`SH1106Display.cpp`**: Conditionally includes `<helpers/ui/SH1106Display.h>` when `USE_SH1106` is defined, and applies `DISPLAY_CONTRAST` at display init when defined.
 4. **`examples/simple_room_server/MyMesh.h`** and **`MyMesh.cpp`**: Exposes lightweight read-only status getters (`getStoredPostCount()`, `getUptimeSecs()`, `getBattMilliVolts()`, `getPacketsRecv()`, `getLastRSSI()`, `getLastSNR()`) and adds a `disp` USB serial diagnostic command (reports driver, init state, I2C scan, and `0x3C` status byte).
 5. **`examples/simple_room_server/UITask.h`**, **`UITask.cpp`**, and **`main.cpp`**:
-   - Displays the MeshCore boot splash for 4 seconds, then switches to a persistent 6-row status screen refreshed every 3 seconds with zero heap allocation and rollover-safe `millis()` timing.
+   - Displays the MeshCore boot splash for 4 seconds, then switches to a persistent 6-row status screen that redraws immediately on new RX packets or stored posts (rate-limited to 1s during bursts) and on a 30-second heartbeat with zero heap allocation and rollover-safe `millis()` timing.
    - **OLED layout (128x64):**
      - Row 0: Node / Room Name (ellipsized if long) + 1px divider
      - Row 1: Radio frequency (MHz) and bandwidth (kHz)
      - Row 2: Spreading factor, coding rate, and TX power (dBm)
      - Row 3: Stored posts (`Posts:X/32`) and RX packet count (`Rx:N`)
      - Row 4: Last packet RSSI and SNR (`-XXdBm SNR:+X.XdB`, or `--` until first RX)
-     - Row 5: Uptime (`Up MMmSSs` / `HHhMMm` / `DdHHh`) and battery voltage (`X.XXV`)
-   - **Burn-in protection:** Shifts the layout across a 3x3 pixel grid (`0..2` px on X and Y) every 60 seconds (`UI_PIXEL_SHIFT_SECS`).
+     - Row 5: Uptime (`Up Mm` / `HhMMm` / `DdHHh`) and battery voltage (`X.XXV`)
+   - **Burn-in protection:** Shifts the layout across a 3x3 pixel grid (`0..2` px on X and Y) every 60 seconds (`UI_PIXEL_SHIFT_SECS`) and runs at dimmed contrast (`0x30`).
 
 ---
 

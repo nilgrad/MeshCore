@@ -38,6 +38,11 @@ bool SH1106Display::begin()
   // spi_dev NULL, and UITask::begin() calls turnOn() regardless of our
   // return value, which then dereferences the null spi_dev.
   bool ok = display.begin(addr ? addr : DISPLAY_ADDRESS, true);
+  #ifdef DISPLAY_CONTRAST
+  if (addr != 0 && ok) {
+    display.setContrast(DISPLAY_CONTRAST);
+  }
+  #endif
   return addr != 0 && ok;
 }
 

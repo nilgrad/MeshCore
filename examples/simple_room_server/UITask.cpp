@@ -16,7 +16,11 @@
 #endif
 
 #ifndef UI_REFRESH_MILLIS
-#define UI_REFRESH_MILLIS    3000   // 3 seconds
+#define UI_REFRESH_MILLIS    30000  // 30-second heartbeat (redraws sooner on new RX/post events)
+#endif
+
+#ifndef UI_EVENT_MIN_MILLIS
+#define UI_EVENT_MIN_MILLIS  1000   // minimum 1 second between event-driven redraws
 #endif
 
 #ifndef UI_PIXEL_SHIFT_SECS
@@ -50,6 +54,8 @@ void UITask::begin(MyMesh* mesh, const char* build_date, const char* firmware_ve
   _last_read = now;
   _last_refresh = now;
   _last_activity = now;
+  _last_rx_pkts = _mesh ? _mesh->getPacketsRecv() : 0;
+  _last_stored_posts = _mesh ? _mesh->getStoredPostCount() : 0;
   _boot_done = false;
   _needs_refresh = true;
 
@@ -163,11 +169,10 @@ void UITask::renderStatusScreen() {
     snprintf(line, sizeof(line), "Up %lud%02luh",
              (unsigned long)(up / 86400UL), (unsigned long)((up % 86400UL) / 3600UL));
   } else if (up >= 3600UL) {
-    snprintf(line, sizeof(line), "Up %02luh%02lum",
+    snprintf(line, sizeof(line), "Up %luh%02lum",
              (unsigned long)(up / 3600UL), (unsigned long)((up % 3600UL) / 60UL));
   } else {
-    snprintf(line, sizeof(line), "Up %02lum%02lus",
-             (unsigned long)(up / 60UL), (unsigned long)(up % 60UL));
+    snprintf(line, sizeof(line), "Up %lum", (unsigned long)(up / 60UL));
   }
   _display->print(line);
 
@@ -215,7 +220,23 @@ void UITask::loop() {
   }
 
   if (_display->isOn()) {
-    if (_needs_refresh || (uint32_t)(now - _last_refresh) >= (uint32_t)UI_REFRESH_MILLIS) {
+    bool event_dirty = false;
+    if (_boot_done && _mesh) {
+      if (_mesh->getPacketsRecv() != _last_rx_pkts || _mesh->getStoredPostCount() != _last_stored_posts) {
+        event_dirty = true;
+      }
+    }
+
+    uint32_t since_refresh = (uint32_t)(now - _last_refresh);
+    bool due = _needs_refresh
+            || since_refresh >= (uint32_t)UI_REFRESH_MILLIS
+            || (event_dirty && since_refresh >= (uint32_t)UI_EVENT_MIN_MILLIS);
+
+    if (due) {
+      if (_mesh) {
+        _last_rx_pkts = _mesh->getPacketsRecv();
+        _last_stored_posts = _mesh->getStoredPostCount();
+      }
       _display->startFrame();
       renderCurrScreen();
       _display->endFrame();

@@ -25,7 +25,14 @@ bool SSD1306Display::begin() {
   #ifdef DISPLAY_ROTATION
   display.setRotation(DISPLAY_ROTATION);
   #endif
-  return display.begin(SSD1306_SWITCHCAPVCC, DISPLAY_ADDRESS, true, false) && i2c_probe(Wire, DISPLAY_ADDRESS);
+  bool ok = display.begin(SSD1306_SWITCHCAPVCC, DISPLAY_ADDRESS, true, false) && i2c_probe(Wire, DISPLAY_ADDRESS);
+  #ifdef DISPLAY_CONTRAST
+  if (ok) {
+    display.ssd1306_command(SSD1306_SETCONTRAST);
+    display.ssd1306_command(DISPLAY_CONTRAST);
+  }
+  #endif
+  return ok;
 }
 
 void SSD1306Display::turnOn() {

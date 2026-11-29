@@ -14,6 +14,8 @@ class UITask {
   uint32_t _last_read;
   uint32_t _last_refresh;
   uint32_t _last_activity;
+  uint32_t _last_rx_pkts;
+  uint8_t _last_stored_posts;
   int _prevBtnState;
   bool _boot_done;
   bool _needs_refresh;
@@ -26,6 +28,7 @@ public:
   UITask(DisplayDriver& display)
     : _display(&display), _mesh(NULL), _node_prefs(NULL),
       _started_at(0), _last_read(0), _last_refresh(0), _last_activity(0),
+      _last_rx_pkts(0), _last_stored_posts(0),
       _prevBtnState(1), _boot_done(false), _needs_refresh(true) {
     _version_info[0] = 0;
   }

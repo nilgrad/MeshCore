@@ -11,6 +11,7 @@ Stock `RAK_4631_room_server` firmware does not drive `WB_IO2` (GPIO 34, the `3V3
    - Uses `SSD1306Display` (verified against WisMesh Board ONE 1.3" OLED at I2C `0x3C`, status `0x03`) with `-D ENABLE_3V3_S=1`.
    - Disables screen sleep (`-D AUTO_OFF_MILLIS=0`), uses a 30-second heartbeat (`-D UI_REFRESH_MILLIS=30000`) with immediate event-driven redraws on new packets/posts, and dims OLED contrast (`-D DISPLAY_CONTRAST=0x30`) for 24/7 longevity.
    - Tags the build `-D FIRMWARE_VERSION='"v1.18.0-b1"'` and disables GPS probing (`-UENV_INCLUDE_GPS`).
+   - Enables `-D MESH_PACKET_LOGGING=1` so the room server streams `RAW: <hex>` and `RX`/`TX` metadata lines over USB serial (`115200` baud) for RF capture bridges such as `meshcoretomqtt` (`mctomqtt`) feeding CoreScope.
 3. **`variants/rak4631/target.h`**, **`src/helpers/ui/SSD1306Display.cpp`**, and **`SH1106Display.cpp`**: Conditionally includes `<helpers/ui/SH1106Display.h>` when `USE_SH1106` is defined, and applies `DISPLAY_CONTRAST` at display init when defined.
 4. **`examples/simple_room_server/MyMesh.h`** and **`MyMesh.cpp`**: Exposes lightweight read-only status getters (`getStoredPostCount()`, `getUptimeSecs()`, `getBattMilliVolts()`, `getPacketsRecv()`, `getLastRSSI()`, `getLastSNR()`) and adds a `disp` USB serial diagnostic command (reports driver, init state, I2C scan, and `0x3C` status byte).
 5. **`examples/simple_room_server/UITask.h`**, **`UITask.cpp`**, and **`main.cpp`**:

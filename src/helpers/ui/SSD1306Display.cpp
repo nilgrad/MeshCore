@@ -27,10 +27,17 @@ bool SSD1306Display::begin() {
   #endif
   bool success = display.begin(SSD1306_SWITCHCAPVCC, DISPLAY_ADDRESS, true, false);
   #if defined(PIN_OLED_CS) && defined(PIN_OLED_DC)
-  return success;
+  bool ok = success;
   #else
-  return success && i2c_probe(Wire, DISPLAY_ADDRESS);
+  bool ok = success && i2c_probe(Wire, DISPLAY_ADDRESS);
   #endif
+  #ifdef DISPLAY_CONTRAST
+  if (ok) {
+    display.ssd1306_command(SSD1306_SETCONTRAST);
+    display.ssd1306_command(DISPLAY_CONTRAST);
+  }
+  #endif
+  return ok;
 }
 
 void SSD1306Display::turnOn() {

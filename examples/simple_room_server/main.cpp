@@ -12,6 +12,22 @@ StdRNG fast_rng;
 SimpleMeshTables tables;
 MyMesh the_mesh(board, radio_driver, *new ArduinoMillis(), fast_rng, rtc_clock, tables);
 
+#ifdef DISPLAY_CLASS
+bool g_display_init_ok = false;
+  #ifdef UI_B1_ROOM_STATUS
+static void getRoomStatus(ServerStatusInfo& out) {
+  out.stored_posts = the_mesh.getStoredPostCount();
+  out.max_posts = MAX_UNSYNCED_POSTS;
+  out.uptime_secs = the_mesh.getUptimeSecs();
+  out.batt_mv = the_mesh.getBattMilliVolts();
+  out.ext_pwr = the_mesh.isExternalPowered();
+  out.rx_pkts = the_mesh.getPacketsRecv();
+  out.last_rssi = the_mesh.getLastRSSI();
+  out.last_snr = the_mesh.getLastSNR();
+}
+  #endif
+#endif
+
 void halt() {
   while (1) ;
 }
@@ -32,7 +48,8 @@ void setup() {
 #endif
 
 #ifdef DISPLAY_CLASS
-  if (display.begin()) {
+  g_display_init_ok = display.begin();
+  if (g_display_init_ok) {
     display.startFrame();
     display.setCursor(0, 0);
     display.print("Please wait...");
@@ -83,6 +100,9 @@ void setup() {
   the_mesh.begin(fs);
 
 #ifdef DISPLAY_CLASS
+  #ifdef UI_B1_ROOM_STATUS
+  ui_task.setStatusProvider(getRoomStatus);
+  #endif
   ui_task.begin(the_mesh.getNodePrefs(), FIRMWARE_BUILD_DATE, FIRMWARE_VERSION, "< Room Server >");
 #endif
 

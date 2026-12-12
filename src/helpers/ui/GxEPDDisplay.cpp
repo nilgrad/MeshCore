@@ -137,9 +137,8 @@ void GxEPDDisplay::startFrame(ColorVal bkg) {
     last_display_crc_value = 0;
     _partial_refresh_count = 0;
     _force_full_refresh = false;
-  } else {
-    display.setPartialWindow(0, 0, display.width(), display.height());
   }
+  display.setPartialWindow(0, 0, display.width(), display.height());
 }
 
 void GxEPDDisplay::setTextSize(int sz) {
@@ -247,6 +246,7 @@ void GxEPDDisplay::endFrame() {
     // keep the rest of the firmware running while the panel refreshes (~0.5s partial)
     if (_busy_hook) display.epd2.setBusyCallback(busyCallback, this);
     display.display(true);
+    display.powerOff();
     display.epd2.setBusyCallback(NULL);
     _partial_refresh_count++;
   }

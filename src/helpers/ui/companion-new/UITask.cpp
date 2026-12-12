@@ -37,6 +37,29 @@
 
 #include "icons.h"
 
+#ifdef UI_M1_STATUS_HOME
+// Piecewise Li-ion / LiPo discharge curve (mV -> %), rounded to 5% steps
+// to match the 20px battery bar and avoid ADC jitter e-ink refreshes
+static uint8_t battMilliVoltsToPercent(uint16_t mv) {
+  static const uint16_t mv_table[] = { 3300, 3450, 3680, 3740, 3770, 3790, 3820, 3870, 3920, 3980, 4060, 4200 };
+  static const uint8_t pct_table[] = {    0,    5,   10,   20,   30,   40,   50,   60,   70,   80,   90,  100 };
+  const size_t n = sizeof(mv_table) / sizeof(mv_table[0]);
+
+  if (mv <= mv_table[0]) return 0;
+  if (mv >= mv_table[n - 1]) return 100;
+
+  for (size_t i = 1; i < n; i++) {
+    if (mv <= mv_table[i]) {
+      uint16_t dv = mv_table[i] - mv_table[i - 1];
+      uint8_t dp = pct_table[i] - pct_table[i - 1];
+      uint8_t pct = (uint8_t)(pct_table[i - 1] + ((uint32_t)(mv - mv_table[i - 1]) * dp) / dv);
+      return (uint8_t)(((pct + 2U) / 5U) * 5U);
+    }
+  }
+  return 100;
+}
+#endif
+
 class SplashScreen : public UIScreen {
   UITask* _task;
   unsigned long dismiss_after;
@@ -162,6 +185,9 @@ class HomeScreen : public UIScreen {
 
   void renderBatteryIndicator(DisplayDriver& display, uint16_t batteryMilliVolts) {
     // Convert millivolts to percentage
+#ifdef UI_M1_STATUS_HOME
+    int batteryPercentage = battMilliVoltsToPercent(batteryMilliVolts);
+#else
 #ifndef BATT_MIN_MILLIVOLTS
   #define BATT_MIN_MILLIVOLTS 3000
 #endif
@@ -173,6 +199,7 @@ class HomeScreen : public UIScreen {
     int batteryPercentage = ((batteryMilliVolts - minMilliVolts) * 100) / (maxMilliVolts - minMilliVolts);
     if (batteryPercentage < 0) batteryPercentage = 0; // Clamp to 0%
     if (batteryPercentage > 100) batteryPercentage = 100; // Clamp to 100%
+#endif
 
     // battery icon
     int iconWidth = 24;
@@ -317,11 +344,21 @@ public:
     display.setColor(UIColor::title_txt);
     char filtered_name[sizeof(_node_prefs->node_name)];
     display.translateUTF8ToBlocks(filtered_name, _node_prefs->node_name, sizeof(filtered_name));
+    uint16_t batt_mv = _task->getBattMilliVolts();
+#ifdef UI_M1_STATUS_HOME
+    int reserved_right = 32;  // 24px battery + 3px cap + 5px right margin
+    if (board.isExternalPowered()) reserved_right += 10;
+  #ifdef PIN_BUZZER
+    if (_task->isBuzzerQuiet()) reserved_right += 10;
+  #endif
+    display.drawTextEllipsized(0, 2, display.width() - reserved_right, filtered_name);
+#else
     display.setCursor(0, 2);
     display.print(filtered_name);
+#endif
 
     // battery voltage
-    renderBatteryIndicator(display, _task->getBattMilliVolts());
+    renderBatteryIndicator(display, batt_mv);
 
     // curr page indicator
     if (UIColor::title_bkg == UIColor::window_bkg) {
@@ -340,6 +377,135 @@ public:
     }
 
     if (_page == HomePage::FIRST) {
+#ifdef UI_M1_STATUS_HOME
+      display.setColor(UIColor::primary_txt);
+      display.fillRect(0, 20, display.width(), 1);
+
+      // Hero connection / BLE status
+      display.setTextSize(2);
+      if (_task->hasConnection()) {
+        strcpy(tmp, "Connected");
+      } else if (!_task->isBluetoothEnabled()) {
+        strcpy(tmp, "BLE Off");
+      } else if (_task->getBLEPin() != 0) {
+        snprintf(tmp, sizeof(tmp), "PIN: %lu", (unsigned long)_task->getBLEPin());
+      } else {
+        strcpy(tmp, "BLE Ready");
+      }
+      display.drawTextCentered(display.width() / 2, 28, tmp);
+
+      // Unread count (left) and synced local time (right)
+      display.setTextSize(1);
+      int unread_count = _task->getMsgCount();
+      _task->markShownUnread(unread_count);
+      snprintf(tmp, sizeof(tmp), "Msg: %d", unread_count);
+      display.drawTextLeftAlign(0, 43, tmp);
+
+      uint32_t raw_now = _rtc->getCurrentTime();
+      if (raw_now >= 1735689600UL) {  // Jan 1 2025+: RTC synced via BLE app or GPS
+        uint32_t local_now = (uint32_t)((int64_t)raw_now + (int64_t)(_node_prefs->tz_offset * 3600.0f));
+        DateTime dt(local_now);
+        snprintf(tmp, sizeof(tmp), "%02d/%02d %02d:%02d", dt.month(), dt.day(), dt.hour(), dt.minute());
+      } else {
+        strcpy(tmp, "--:--");
+      }
+      display.drawTextRightAlign(display.width() - 1, 43, tmp);
+
+      display.fillRect(0, 57, display.width(), 1);
+
+      // Radio frequency (left) and bandwidth (right)
+      snprintf(tmp, sizeof(tmp), "%.3fMHz", _node_prefs->freq);
+      display.drawTextLeftAlign(0, 60, tmp);
+
+      if ((int)(_node_prefs->bw * 10.0f + 0.5f) % 10 == 0) {
+        snprintf(tmp, sizeof(tmp), "BW%.0f", _node_prefs->bw);
+      } else {
+        snprintf(tmp, sizeof(tmp), "BW%.1f", _node_prefs->bw);
+      }
+      display.drawTextRightAlign(display.width() - 1, 60, tmp);
+
+      // Spreading factor / coding rate (left) and TX power (right)
+      snprintf(tmp, sizeof(tmp), "SF%u CR4/%u", (unsigned)_node_prefs->sf, (unsigned)_node_prefs->cr);
+      display.drawTextLeftAlign(0, 72, tmp);
+
+      snprintf(tmp, sizeof(tmp), "%ddBm", (int)_node_prefs->tx_power_dbm);
+      display.drawTextRightAlign(display.width() - 1, 72, tmp);
+
+      // Known contacts (left) and RX packet counter (right)
+      snprintf(tmp, sizeof(tmp), "Nodes:%d", _task->getMesh()->getNumContacts());
+      display.drawTextLeftAlign(0, 84, tmp);
+
+      uint32_t rx_pkts = radio_driver.getPacketsRecv();
+      if (rx_pkts < 10000UL) {
+        snprintf(tmp, sizeof(tmp), "Rx:%lu", (unsigned long)rx_pkts);
+      } else {
+        snprintf(tmp, sizeof(tmp), "Rx:%luk", (unsigned long)(rx_pkts / 1000UL));
+      }
+      display.drawTextRightAlign(display.width() - 1, 84, tmp);
+
+      // Most recently heard node (name + coarse age)
+      const AdvertPath& last_heard = recent[(recent_next_idx + UI_RECENT_LIST_SIZE - 1) % UI_RECENT_LIST_SIZE];
+      if (last_heard.name[0] != 0) {
+        char age_buf[12];
+        int secs = (int)(_rtc->getCurrentTime() - last_heard.recv_timestamp);
+        if (secs < 0) secs = 0;
+        if (secs < 60) {
+          strcpy(age_buf, "now");
+        } else if (secs < 3600) {
+          snprintf(age_buf, sizeof(age_buf), "%dm", secs / 60);
+        } else if (secs < 86400) {
+          snprintf(age_buf, sizeof(age_buf), "%dh", secs / 3600);
+        } else {
+          snprintf(age_buf, sizeof(age_buf), "%dd", secs / 86400);
+        }
+        char filtered_recent[sizeof(last_heard.name)];
+        display.translateUTF8ToBlocks(filtered_recent, last_heard.name, sizeof(filtered_recent));
+        snprintf(tmp, sizeof(tmp), "Last:%s", filtered_recent);
+        int age_w = display.getTextWidth(age_buf);
+        display.drawTextEllipsized(0, 96, display.width() - age_w - 4, tmp);
+        display.drawTextRightAlign(display.width() - 1, 96, age_buf);
+      } else {
+        display.drawTextLeftAlign(0, 96, "Last: --");
+      }
+
+      display.fillRect(0, 110, display.width(), 1);
+
+      // Footer: GPS status (left) and battery/power (right)
+  #if ENV_INCLUDE_GPS == 1
+      LocationProvider* nmea = sensors.getLocationProvider();
+      bool gps_on = _task->getGPSState();
+      if (nmea != NULL && nmea->hasHardwareEnableState() && !nmea->isHardwareEnabled()) {
+        gps_on = false;
+      }
+      if (!gps_on) {
+        strcpy(tmp, "GPS:Off");
+      } else if (nmea != NULL && nmea->isValid()) {
+        snprintf(tmp, sizeof(tmp), "GPS:%dsat", nmea->satellitesCount());
+      } else {
+        strcpy(tmp, "GPS:NoFix");
+      }
+      display.drawTextLeftAlign(0, 114, tmp);
+  #endif
+
+      bool ext_pwr = board.isExternalPowered();
+      uint16_t deci_v = (batt_mv + 50U) / 100U;  // round to 0.1V to avoid ADC jitter refreshes
+      if (ext_pwr) {
+        if (batt_mv > 0) {
+          snprintf(tmp, sizeof(tmp), "USB %u.%uV", (unsigned)(deci_v / 10U), (unsigned)(deci_v % 10U));
+        } else {
+          strcpy(tmp, "USB");
+        }
+      } else if (batt_mv > 0) {
+        uint8_t batt_pct = battMilliVoltsToPercent(batt_mv);
+        snprintf(tmp, sizeof(tmp), "%u%% %u.%uV", (unsigned)batt_pct,
+                 (unsigned)(deci_v / 10U), (unsigned)(deci_v % 10U));
+      } else {
+        strcpy(tmp, "--.-V");
+      }
+      display.drawTextRightAlign(display.width() - 1, 114, tmp);
+
+      return 60000;  // 60s calm heartbeat on e-ink; events trigger instant refresh
+#else
       static constexpr uint32_t MIN_VALID_RTC_EPOCH = 1735689600UL; // 2025-01-01 00:00:00 UTC
       uint32_t raw_now = _rtc->getCurrentTime();
       bool rtc_valid = (raw_now >= MIN_VALID_RTC_EPOCH);
@@ -436,6 +602,7 @@ public:
           }
         }
       }
+#endif
     } else if (_page == HomePage::RECENT) {
       display.setColor(UIColor::primary_txt);
       int y = 20;
@@ -900,6 +1067,14 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   ui_started_at = millis();
   _alert_expiry = 0;
 
+#ifdef UI_M1_STATUS_HOME
+  _last_connected = hasConnection();
+  _last_ext_pwr = board.isExternalPowered();
+  #ifdef PIN_GPS_SWITCH
+  _last_gps_sw = digitalRead(PIN_GPS_SWITCH);
+  #endif
+#endif
+
   splash = new SplashScreen(this, ver, build_date);
   home = new HomeScreen(this, &rtc_clock, sensors, node_prefs);
   msg_preview = new MsgPreviewScreen(this, &rtc_clock);
@@ -944,6 +1119,12 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
   // we only want to show text messages on display, not cli data
   if (!(txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)) return;
 
+#ifdef UI_M1_STATUS_HOME
+  if (hasConnection()) {
+    return;  // phone app drains messages immediately; avoid redundant e-ink flashes
+  }
+#endif
+
   uint8_t path_count = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;
   ((MsgPreviewScreen *) msg_preview)->addPreview(path_count, from.name, text);
   setCurrScreen(msg_preview);
@@ -967,6 +1148,12 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
 }
 
 void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) {
+#ifdef UI_M1_STATUS_HOME
+  if (hasConnection()) {
+    return;  // phone app drains messages immediately; avoid redundant e-ink flashes
+  }
+#endif
+
   uint8_t path_count = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;
   ((MsgPreviewScreen *) msg_preview)->addPreview(path_count, channel_details.name, text);
   setCurrScreen(msg_preview);
@@ -987,10 +1174,24 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_det
 }
 
 void UITask::onQueueSizeChanged(int msgcount) {
+#ifdef UI_M1_STATUS_HOME
+  bool changed = (_msgcount != msgcount);
+  _msgcount = msgcount;
+  if (msgcount == 0) {
+    if (curr == msg_preview) {
+      gotoHomeScreen();
+    } else if (_shown_unread > 0) {
+      _next_refresh = 0;  // clear displayed unread count once app drains queue
+    }
+  } else if (changed && !hasConnection()) {
+    _next_refresh = 0;
+  }
+#else
   _msgcount = msgcount;
   if (msgcount == 0) {
     gotoHomeScreen();
   }
+#endif
 }
 
 void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) {
@@ -1176,6 +1377,7 @@ void UITask::loop() {
   int bev = backlight_btn.check();
   if (bev == BUTTON_EVENT_DOUBLE_CLICK) {
     _display->forceFullRefresh();
+    _next_refresh = 0;
   } else if (bev == BUTTON_EVENT_TRIPLE_CLICK) {
     _display->turnOff(true);
     _backlight_off = 0;
@@ -1217,6 +1419,26 @@ void UITask::loop() {
 #endif
 
   if (curr) curr->poll();
+
+#ifdef UI_M1_STATUS_HOME
+  bool conn = hasConnection();
+  bool ext_pwr = board.isExternalPowered();
+  #ifdef PIN_GPS_SWITCH
+  bool gps_sw = digitalRead(PIN_GPS_SWITCH);
+  if (conn != _last_connected || ext_pwr != _last_ext_pwr || gps_sw != _last_gps_sw) {
+    _last_connected = conn;
+    _last_ext_pwr = ext_pwr;
+    _last_gps_sw = gps_sw;
+    _next_refresh = 0;  // refresh immediately on BLE link, USB power, or GPS switch change
+  }
+  #else
+  if (conn != _last_connected || ext_pwr != _last_ext_pwr) {
+    _last_connected = conn;
+    _last_ext_pwr = ext_pwr;
+    _next_refresh = 0;
+  }
+  #endif
+#endif
 
   if (_display != NULL && _display->isOn()) {
     if (millis() >= _next_refresh && curr) {

@@ -79,6 +79,14 @@ class UITask : public AbstractUITask {
   bool _locked = false;
   unsigned long _unlock_until = 0;
 #endif
+#ifdef UI_M1_STATUS_HOME
+  bool _last_connected = false;
+  bool _last_ext_pwr = false;
+  int _shown_unread = 0;
+  #ifdef PIN_GPS_SWITCH
+  bool _last_gps_sw = false;
+  #endif
+#endif
 
   UIScreen* splash;
   UIScreen* home;
@@ -112,6 +120,9 @@ public:
   void gotoHomeScreen() { setCurrScreen(home); }
   void showAlert(const char* text, int duration_millis);
   int  getMsgCount() const { return _msgcount; }
+#ifdef UI_M1_STATUS_HOME
+  void markShownUnread(int count) { _shown_unread = count; }
+#endif
   bool hasDisplay() const { return _display != NULL; }
   bool isButtonPressed() const;
 #if UI_HAS_JOYSTICK
